@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>소인수분해 디펜더 - 탕탕특공대 스타일</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons for Beautiful UI -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Noto+Sans+KR:wght@400;700;900&display=swap');
+        
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #0b0f19;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        .orbitron {
+            font-family: 'Orbitron', sans-serif;
+        }
+        /* 게임 캔버스 반응형 유지 및 중앙 고정 */
+        #game-container {
+            max-width: 800px;
+            aspect-ratio: 9 / 13;
+        }
+        /* 무지개 그라데이션 효과 등 애니메이션 */
+        @keyframes pulse-border {
+            0%, 100% { border-color: rgba(239, 68, 68, 0.5); }
+            50% { border-color: rgba(239, 68, 68, 1); }
+        }
+        .boss-warning {
+            animation: pulse-border 1s infinite;
+        }
+        /* 모바일 터치 오버레이 등 스크롤 방지 */
+        html, body {
+            overflow: hidden;
+            height: 100%;
+            position: fixed;
+            width: 100%;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center h-full w-full p-2 md:p-4 text-white">
+
+    <!-- 메인 게임 영역 -->
+    <div id="game-container" class="relative w-full h-[92vh] max-h-[850px] bg-slate-900 border-4 border-slate-700 rounded-3xl overflow-hidden flex flex-col shadow-2xl">
+        
+        <!-- 게임 화면 헤더 (상태 표시) -->
+        <div class="absolute top-0 left-0 right-0 z-10 p-3 bg-gradient-to-b from-slate-950/90 to-transparent flex justify-between items-center">
+            <!-- 라운드 및 타이머 -->
+            <div class="flex flex-col">
+                <span class="text-xs text-cyan-400 font-bold uppercase tracking-wider">ROUND</span>
+                <span id="round-display" class="orbitron text-2xl font-black text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">1 / 50</span>
+            </div>
+            
+            <div class="flex flex-col items-center">
+                <span class="text-xs text-red-400 font-bold uppercase tracking-wider">TIME LEFT</span>
+                <div class="flex items-center gap-1.5 bg-slate-950/80 px-3 py-1 rounded-full border border-red-500/30">
+                    <i class="fa-solid fa-clock text-red-500 animate-pulse"></i>
+                    <span id="timer-display" class="orbitron text-xl font-bold text-red-400">15.0s</span>
+                </div>
+            </div>
+
+            <!-- 스코어 / 체력 -->
+            <div class="flex flex-col items-end">
+                <span class="text-xs text-emerald-400 font-bold uppercase tracking-wider">ENERGY (HP)</span>
+                <div class="w-24 bg-slate-950 h-3 rounded-full overflow-hidden border border-slate-700 mt-1">
+                    <div id="hp-bar" class="bg-gradient-to-r from-red-500 to-emerald-400 h-full w-full transition-all duration-100"></div>
+                </div>
+                <span id="score-display" class="orbitron text-xs text-slate-400 mt-1">SCORE: 0</span>
+            </div>
+        </div>
+
+        <!-- 일시정지 및 보스 경고 오버레이 -->
+        <div id="boss-alert" class="hidden absolute inset-0 bg-red-950/40 z-20 pointer-events-none flex flex-col items-center justify-center border-8 border-red-600 animate-pulse">
+            <h2 class="orbitron text-5xl font-black text-red-500 drop-shadow-[0_4px_10px_rgba(0,0,0,0.8)]">WARNING</h2>
+            <p class="text-xl font-bold text-white mt-2 tracking-widest">강력한 보스 몬스터 등장!!</p>
+        </div>
+
+        <!-- 실제 렌더링용 캔버스 -->
+        <canvas id="game-canvas" class="flex-grow w-full bg-slate-950"></canvas>
+
+        <!-- 무기 선택 컨테이너 (하단 패널) -->
+        <div class="bg-slate-950/95 border-t-2 border-slate-800 p-3 flex flex-col gap-2 z-10">
+            <div class="flex justify-between items-center text-xs text-slate-400 px-1">
+                <span><i class="fa-solid fa-keyboard mr-1"></i>숫자키 <b class="text-amber-400">1 ~ 6</b>으로도 스왑 가능</span>
+                <span id="current-weapon-name" class="text-cyan-400 font-bold">장착 중: 소수 2 캐논</span>
+            </div>
+            
+            <!-- 무기 선택 그리드 (태블릿/모바일 터치 최적화) -->
+            <div class="grid grid-cols-6 gap-2">
+                <!-- 2번 총 -->
+                <button onclick="switchWeapon(0)" id="btn-w0" class="weapon-btn relative bg-cyan-950/80 border-2 border-cyan-400 p-2.5 rounded-xl flex flex-col items-center justify-center transition-all duration-150 active:scale-95 focus:outline-none">
+                    <span class="absolute top-1 left-1 text-[9px] bg-cyan-400 text-slate-950 px-1 rounded font-bold orbitron">1</span>
+                    <i class="fa-solid fa-bolt text-cyan-400 text-lg mb-1"></i>
+                    <span class="orbitron text-xl font-black text-cyan-200">2</span>
+                </button>
+                <!-- 3번 총 -->
+                <button onclick="switchWeapon(1)" id="btn-w1" class="weapon-btn relative bg-slate-900 border-2 border-slate-700 p-2.5 rounded-xl flex flex-col items-center justify-center transition-all duration-150 active:scale-95 focus:outline-none">
+                    <span class="absolute top-1 left-1 text-[9px] bg-emerald-400 text-slate-950 px-1 rounded font-bold orbitron">2</span>
+                    <i class="fa-solid fa-fire text-emerald-400 text-lg mb-1"></i>
+                    <span class="orbitron text-xl font-black text-emerald-200">3</span>
+                </button>
+                <!-- 5번 총 -->
+                <button onclick="switchWeapon(2)" id="btn-w2" class="weapon-btn relative bg-slate-900 border-2 border-slate-700 p-2.5 rounded-xl flex flex-col items-center justify-center transition-all duration-150 active:scale-95 focus:outline-none">
+                    <span class="absolute top-1 left-1 text-[9px] bg-yellow-400 text-slate-950 px-1 rounded font-bold orbitron">3</span>
+                    <i class="fa-solid fa-burst text-yellow-400 text-lg mb-1"></i>
+                    <span class="orbitron text-xl font-black text-yellow-200">5</span>
+                </button>
+                <!-- 7번 총 -->
+                <button onclick="switchWeapon(3)" id="btn-w3" class="weapon-btn relative bg-slate-900 border-2 border-slate-700 p-2.5 rounded-xl flex flex-col items-center justify-center transition-all duration-150 active:scale-95 focus:outline-none">
+                    <span class="absolute top-1 left-1 text-[9px] bg-orange-400 text-slate-950 px-1 rounded font-bold orbitron">4</span>
+                    <i class="fa-solid fa-clover text-orange-400 text-lg mb-1"></i>
+                    <span class="orbitron text-xl font-black text-orange-200">7</span>
+                </button>
+                <!-- 11번 총 -->
+                <button onclick="switchWeapon(4)" id="btn-w4" class="weapon-btn relative bg-slate-900 border-2 border-slate-700 p-2.5 rounded-xl flex flex-col items-center justify-center transition-all duration-150 active:scale-95 focus:outline-none">
+                    <span class="absolute top-1 left-1 text-[9px] bg-purple-400 text-slate-950 px-1 rounded font-bold orbitron">5</span>
+                    <i class="fa-solid fa-shield-halved text-purple-400 text-lg mb-1"></i>
+                    <span class="orbitron text-xl font-black text-purple-200">11</span>
+                </button>
+                <!-- 13번 총 -->
+                <button onclick="switchWeapon(5)" id="btn-w5" class="weapon-btn relative bg-slate-900 border-2 border-slate-700 p-2.5 rounded-xl flex flex-col items-center justify-center transition-all duration-150 active:scale-95 focus:outline-none">
+                    <span class="absolute top-1 left-1 text-[9px] bg-pink-400 text-slate-950 px-1 rounded font-bold orbitron">6</span>
+                    <i class="fa-solid fa-skull text-pink-400 text-lg mb-1"></i>
+                    <span class="orbitron text-xl font-black text-pink-200">13</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 게임 상태 오버레이 (대기, 게임오버, 승리) -->
+        <div id="overlay" class="absolute inset-0 bg-slate-950/90 z-30 flex flex-col items-center justify-center p-6 text-center">
+            <!-- 타이틀 및 소개 -->
+            <div id="start-screen" class="space-y-6 max-w-md">
+                <div class="relative">
+                    <span class="text-xs bg-cyan-500 text-slate-950 px-3 py-1 rounded-full font-black tracking-widest orbitron">MIDDLE SCHOOL MATH DEFENSE</span>
+                    <h1 class="text-4xl md:text-5xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-pink-500 to-yellow-300 mt-3 drop-shadow">소인수분해 특공대</h1>
+                </div>
+                
+                <p class="text-slate-300 text-sm leading-relaxed">
+                    탕탕특공대의 긴장감 넘치는 전투! 사방에서 몰려오는 웅장한 디테일의 합성수 몬스터들을 <b class="text-cyan-300">소수 무기(2, 3, 5, 7, 11, 13)</b>로 저격하여 소인수분해하세요!<br>
+                    <span class="text-yellow-300 font-bold">나머지가 1이 되면 몬스터가 소멸합니다!</span>
+                </p>
+
+                <div class="bg-slate-900 border border-slate-800 p-4 rounded-xl text-left text-xs space-y-1.5 text-slate-300">
+                    <div>🎯 <b class="text-white">예시 91 괴물:</b> 7 무기 ➔ 13 무기 순서로 맞추면 해결!</div>
+                    <div>🎯 <b class="text-white">예시 12 괴물:</b> 2 무기 2번 ➔ 3 무기 1번 맞추면 해결!</div>
+                    <div>👾 <b class="text-red-400 font-bold">5라운드마다 보스 출현:</b> 엄청나게 느리지만 거대한 수!</div>
+                    <div>🕹️ <b class="text-emerald-400">조작:</b> 화면 드래그/마우스 이동으로 회피 및 조준 자동 사격!</div>
+                </div>
+
+                <button onclick="startGame()" class="w-full bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-black text-xl py-4 rounded-2xl shadow-lg shadow-cyan-500/20 active:scale-95 transition-all">
+                    작전 개시 (GAME START)
+                </button>
+            </div>
+
+            <!-- 라운드 클리어 스크린 -->
+            <div id="clear-screen" class="hidden space-y-6">
+                <i class="fa-solid fa-trophy text-yellow-400 text-6xl animate-bounce"></i>
+                <h2 id="clear-title" class="text-3xl font-black text-yellow-300">ROUND 1 CLEAR!</h2>
+                <p class="text-slate-300">수학 전사여, 한층 더 강력해진 몬스터들이 몰려옵니다.</p>
+                <button onclick="nextRound()" class="bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold text-lg px-8 py-3.5 rounded-xl shadow-lg active:scale-95 transition-all">
+                    다음 라운드 진입
+                </button>
+            </div>
+
+            <!-- 게임오버 스크린 -->
+            <div id="gameover-screen" class="hidden space-y-6">
+                <i class="fa-solid fa-skull-crossbones text-red-500 text-6xl animate-pulse"></i>
+                <h2 class="text-3xl font-black text-red-500">MISSION FAILED</h2>
+                <p id="gameover-reason" class="text-slate-300 text-sm">에너지가 모두 고갈되었습니다.</p>
+                <div class="bg-slate-900 border border-slate-800 px-6 py-3 rounded-xl orbitron text-slate-400">
+                    최종 도달 라운드: <span id="final-round" class="text-white font-bold text-lg">1</span>
+                </div>
+                <button onclick="startGame()" class="bg-gradient-to-r from-red-500 to-orange-600 text-white font-bold text-lg px-8 py-3.5 rounded-xl shadow-lg active:scale-95 transition-all">
+                    다시 시도하기
+                </button>
+            </div>
+
+            <!-- 최종 승리 스크린 (50라운드 전원 클리어) -->
+            <div id="victory-screen" class="hidden space-y-6">
+                <div class="relative flex justify-center">
+                    <i class="fa-solid fa-crown text-amber-400 text-7xl animate-pulse"></i>
+                    <i class="fa-solid fa-star text-yellow-300 text-2xl absolute -top-2 -left-2 animate-ping"></i>
+                </div>
+                <h2 class="text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-amber-400 to-orange-500">전설의 수학 특공대 클리어!</h2>
+                <p class="text-slate-200">중학 1학년 소인수분해 전 과정을 마스터하셨습니다!<br>마지막 50탄 보스까지 격파해내다니 경이롭습니다.</p>
+                <button onclick="startGame()" class="bg-gradient-to-r from-yellow-400 to-amber-600 text-slate-950 font-black text-lg px-8 py-3.5 rounded-xl shadow-lg active:scale-95 transition-all">
+                    처음부터 도전하기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 임시 메시지 알림 박스 (브라우저 Alert 금지 수칙 준수) -->
+    <div id="toast" class="opacity-0 pointer-events-none fixed bottom-12 left-1/2 -translate-x-1/2 bg-slate-950/90 border border-slate-700 px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 transition-all duration-300 z-50">
+        <i class="fa-solid fa-circle-info text-cyan-400"></i>
+        <span id="toast-msg">알림 메시지</span>
+    </div>
+
+    <script>
+        // --- 전역 설정 및 상태 변수 ---
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const dpr = window.devicePixelRatio || 1;
+
+        // 게임 핵심 루프 및 스케일 제어
+        let isPlaying = false;
+        let isRoundTransition = false;
+        let animationId = null;
+
+        // 게임 상태
+        let currentRound = 1;
+        const maxRound = 50;
+        let roundTimeLeft = 15.0; // 15초
+        let roundTimerInterval = null;
+        let score = 0;
+        let hp = 100;
+        const maxHp = 100;
+
+        // 플레이어 캐릭터 데이터 (디테일한 우주 전사 특공대)
+        const player = {
+            x: 0,
+            y: 0,
+            radius: 20,
+            speed: 5,
+            targetX: 0,
+            targetY: 0,
+            angle: -Math.PI / 2, // 바라보는 각도
+            isMoving: false,
+            weaponIndex: 0, // 장착 무기 (0~5)
+            lastShotTime: 0,
+            shootInterval: 350, // 사격 속도 (ms)
+            shieldActive: false
+        };
+
+        // 소수 총 리스트
+        const weapons = [
+            { value: 2, name: '2 캐논', color: '#22d3ee', bulletSpeed: 11, icon: 'bolt', particleColor: 'rgba(34,211,238,0.5)' },
+            { value: 3, name: '3 버스터', color: '#34d399', bulletSpeed: 10, icon: 'fire', particleColor: 'rgba(52,211,153,0.5)' },
+            { value: 5, name: '5 블래스터', color: '#facc15', bulletSpeed: 12, icon: 'burst', particleColor: 'rgba(250,204,21,0.5)' },
+            { value: 7, name: '7 플라즈마', color: '#fb923c', bulletSpeed: 9, icon: 'clover', particleColor: 'rgba(251,146,60,0.5)' },
+            { value: 11, name: '11 오라볼', color: '#c084fc', bulletSpeed: 13, icon: 'shield-halved', particleColor: 'rgba(192,132,252,0.5)' },
+            { value: 13, name: '13 데스건', color: '#f472b6', bulletSpeed: 14, icon: 'skull', particleColor: 'rgba(244,114,182,0.5)' }
+        ];
+
+        // 몬스터 및 발사체 리스트
+        let monsters = [];
+        let bullets = [];
+        let particles = [];
+        let numbersFloat = []; // 데미지 및 나눗셈 텍스트 플로팅 이펙트
+
+        // 소수 리스트
+        const primes = [2, 3, 5, 7, 11, 13];
+
+        // 이미지 로드 불필요, 모든 오브젝트는 벡터 그래픽스(SVG 스타일)로 디테일하게 직접 그립니다.
+        
+        // --- 화면 리사이즈 제어 (고해상도 완벽 대응) ---
+        function resizeCanvas() {
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+
+            // 리사이즈 시 플레이어가 바깥으로 안 나가도록 보정
+            if (player.x === 0 && player.y === 0) {
+                player.x = rect.width / 2;
+                player.y = rect.height * 0.7;
+                player.targetX = player.x;
+                player.targetY = player.y;
+            } else {
+                player.x = Math.max(20, Math.min(rect.width - 20, player.x));
+                player.y = Math.max(20, Math.min(rect.height - 20, player.y));
+            }
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        // --- 무기 스왑 제어 ---
+        function switchWeapon(index) {
+            player.weaponIndex = index;
+            const wp = weapons[index];
+            document.getElementById('current-weapon-name').innerText = `장착 중: 소수 ${wp.name}`;
+            
+            // 모든 무기 버튼 스타일 리셋
+            for (let i = 0; i < 6; i++) {
+                const btn = document.getElementById(`btn-w${i}`);
+                if (i === index) {
+                    btn.className = `weapon-btn relative bg-slate-900 border-2 p-2.5 rounded-xl flex flex-col items-center justify-center scale-105 shadow-md shadow-${getTailwindColor(i)}/20`;
+                    btn.style.borderColor = weapons[i].color;
+                } else {
+                    btn.className = `weapon-btn relative bg-slate-950 border-2 border-slate-800/80 p-2.5 rounded-xl flex flex-col items-center justify-center opacity-70`;
+                    btn.style.borderColor = 'transparent';
+                }
+            }
+            showToast(`소수 ${wp.value} 무기로 교체!`);
+        }
+
+        function getTailwindColor(index) {
+            const colors = ['cyan', 'emerald', 'yellow', 'orange', 'purple', 'pink'];
+            return colors[index];
+        }
+
+        // --- 알림 유틸リティ (toast) ---
+        let toastTimeout = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-msg').innerText = msg;
+            toast.style.opacity = '1';
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.style.opacity = '0';
+            }, 1800);
+        }
+
+        // --- 키보드 이벤트 리스너 ---
+        window.addEventListener('keydown', (e) => {
+            if (!isPlaying) return;
+            // 1~6 숫자키 대응
+            if (e.key >= '1' && e.key <= '6') {
+                const idx = parseInt(e.key) - 1;
+                switchWeapon(idx);
+            }
+        });
+
+        // --- 마우스 및 터치 제어 (반응형 무브먼트) ---
+        const container = document.getElementById('game-container');
+        
+        function handleMove(clientX, clientY) {
+            if (!isPlaying || isRoundTransition) return;
+            const rect = canvas.getBoundingClientRect();
+            // 캔버스 상대 좌표 계산
+            const relativeX = clientX - rect.left;
+            const relativeY = clientY - rect.top;
+
+            // 플레이어 목적지 갱신
+            player.targetX = Math.max(15, Math.min(rect.width - 15, relativeX));
+            player.targetY = Math.max(15, Math.min(rect.height - 15, relativeY));
+            player.isMoving = true;
+        }
+
+        // 터치 제어 (태블릿, 스마트폰)
+        container.addEventListener('touchstart', (e) => {
+            const touch = e.touches[0];
+            handleMove(touch.clientX, touch.clientY);
+        }, { passive: true });
+
+        container.addEventListener('touchmove', (e) => {
+            const touch = e.touches[0];
+            handleMove(touch.clientX, touch.clientY);
+        }, { passive: true });
+
+        container.addEventListener('touchend', () => {
+            player.isMoving = false;
+        });
+
+        // 마우스 제어
+        let isMouseDown = false;
+        container.addEventListener('mousedown', (e) => {
+            isMouseDown = true;
+            handleMove(e.clientX, e.clientY);
+        });
+
+        container.addEventListener('mousemove', (e) => {
+            if (isMouseDown) handleMove(e.clientX, e.clientY);
+        });
+
+        window.addEventListener('mouseup', () => {
+            isMouseDown = false;
+            player.isMoving = false;
+        });
+
+
+        // --- 수 생성 및 소인수분해 문제 기획 (난이도 완곡 제어) ---
+        // 1~20 라운드는 중1 수준에서 매우 정밀하고 점진적으로 성장하도록 소인수 수치 제어
+        function generateMonsterValue(round, isBoss) {
+            if (isBoss) {
+                // 5라운드 마다 나오는 거대한 보스
+                const bossPrimes = [2, 3, 5, 7, 11, 13];
+                let value = 1;
+                // 라운드당 고배율 소인수를 합성하여 거대한 몸빵 수 제공
+                const primeCount = 3 + Math.floor(round / 10); // 소인수 개수 3~7개 점진적 증가
+                for (let i = 0; i < primeCount; i++) {
+                    const pool = round < 15 ? [2, 3, 5] : round < 30 ? [2, 3, 5, 7] : bossPrimes;
+                    const p = pool[Math.floor(Math.random() * pool.length)];
+                    value *= p;
+                }
+                // 너무 커지거나 너무 작은 것 보정
+                if (value < 50) value *= 12;
+                if (value > 20000) value = 9240; // 최대 상한선
+                return value;
+            }
+
+            // 일반 몬스터 난이도 디자인 (1~50 라운드)
+            // 라운드 1-3: 극단적으로 쉽게 (2, 3, 4, 5, 6 같은 단순 수 위주)
+            if (round <= 3) {
+                const simple = [2, 3, 4, 5, 6, 8, 9, 10];
+                return simple[Math.floor(Math.random() * simple.length)];
+            }
+            // 라운드 4-8: 조금씩 커짐 (최대 2개 소인수 조합)
+            else if (round <= 8) {
+                const pool = [2, 3, 5];
+                const p1 = pool[Math.floor(Math.random() * pool.length)];
+                const p2 = pool[Math.floor(Math.random() * pool.length)];
+                return p1 * p2; // 4, 6, 9, 10, 15, 25 등
+            }
+            // 라운드 9-15: 소수 7 추가, 3개 결합
+            else if (round <= 15) {
+                const pool = [2, 3, 5, 7];
+                const count = Math.random() < 0.7 ? 2 : 3;
+                let val = 1;
+                for (let i = 0; i < count; i++) val *= pool[Math.floor(Math.random() * pool.length)];
+                // 91 괴물 등장 기여 (7 * 13)
+                if (Math.random() < 0.15) return 91;
+                return val;
+            }
+            // 라운드 16-25 (중1 수준의 최적 난이도 유지)
+            else if (round <= 25) {
+                const pool = [2, 3, 5, 7, 11];
+                const count = Math.random() < 0.5 ? 2 : 3;
+                let val = 1;
+                for (let i = 0; i < count; i++) val *= pool[Math.floor(Math.random() * pool.length)];
+                if (Math.random() < 0.2) return 91; // 91 강박적 유도
+                return val;
+            }
+            // 라운드 26-40 (점차 난이도가 올라감)
+            else if (round <= 40) {
+                const pool = [2, 3, 5, 7, 11, 13];
+                const count = Math.random() < 0.4 ? 2 : 3;
+                let val = 1;
+                for (let i = 0; i < count; i++) val *= pool[Math.floor(Math.random() * pool.length)];
+                return val;
+            }
+            // 라운드 41-50 (엔드게임 마스터 난이도)
+            else {
+                const pool = [2, 3, 5, 7, 11, 13];
+                const count = Math.random() < 0.2 ? 3 : 4;
+                let val = 1;
+                for (let i = 0; i < count; i++) val *= pool[Math.floor(Math.random() * pool.length)];
+                return val;
+            }
+        }
+
+
+        // --- 수치에 걸맞는 웅장하고 기하학적인 몬스터 모양 결정 ---
+        // 몬스터 타입에 따라 형태 및 파츠 그리기 정의
+        function createMonster(isBoss = false) {
+            const rect = canvas.getBoundingClientRect();
+            
+            // 소인수분해 값 결정
+            const value = generateMonsterValue(currentRound, isBoss);
+
+            // 사방팔방 가장자리 바깥에서 스폰
+            let x, y;
+            const margin = 50;
+            const spawnDir = Math.floor(Math.random() * 4); // 0:상, 1:하, 2:좌, 3:우
+            
+            if (spawnDir === 0) {
+                x = Math.random() * rect.width;
+                y = -margin;
+            } else if (spawnDir === 1) {
+                x = Math.random() * rect.width;
+                y = rect.height + margin;
+            } else if (spawnDir === 2) {
+                x = -margin;
+                y = Math.random() * rect.height;
+            } else {
+                x = rect.width + margin;
+                y = Math.random() * rect.height;
+            }
+
+            // 난이도에 따른 몬스터 개별 스피드 제어 (보스는 엄청나게 느림)
+            let speed = 0.4 + (currentRound * 0.015);
+            // 라운드 20까지는 아주 천천히 나오도록 제한
+            if (currentRound <= 20) {
+                speed = Math.min(speed, 0.7);
+            }
+            
+            if (isBoss) {
+                speed = 0.12; // 엄청 엄청 느린 무빙
+            }
+
+            // 몬스터 체감 크기 (보스는 거대함)
+            const radius = isBoss ? 45 : 22 + (Math.log10(value) * 4);
+
+            // 몬스터 고유 외형 속성
+            const hullType = Math.floor(Math.random() * 3); // 외관 스타일
+            const hue = (value * 23) % 360; // 수마다 고유 컬러
+
+            monsters.push({
+                x,
+                y,
+                value: value,
+                originalValue: value,
+                radius,
+                speed,
+                isBoss,
+                hullType,
+                hue,
+                angle: 0,
+                pulse: Math.random() * Math.PI,
+                lastDamageTime: 0
+            });
+        }
+
+
+        // --- 게임 엔진 시작 및 라운드 루프 제어 ---
+        function startGame() {
+            document.getElementById('overlay').classList.add('hidden');
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('clear-screen').classList.add('hidden');
+            document.getElementById('gameover-screen').classList.add('hidden');
+            document.getElementById('victory-screen').classList.add('hidden');
+
+            // 리셋
+            currentRound = 1;
+            score = 0;
+            hp = maxHp;
+            monsters = [];
+            bullets = [];
+            particles = [];
+            numbersFloat = [];
+            
+            switchWeapon(0);
+            resizeCanvas();
+            
+            isPlaying = true;
+            isRoundTransition = false;
+            
+            startRound(currentRound);
+            
+            // 기존 렌더링 중복 실행 방지
+            if (animationId) cancelAnimationFrame(animationId);
+            gameLoop();
+        }
+
+        function startRound(round) {
+            roundTimeLeft = 15.0;
+            document.getElementById('round-display').innerText = `${round} / ${maxRound}`;
+            document.getElementById('timer-display').innerText = `${roundTimeLeft.toFixed(1)}s`;
+            isRoundTransition = false;
+
+            // 몬스터 클리어
+            monsters = [];
+            bullets = [];
+
+            // 라운드별 타이머 구동
+            if (roundTimerInterval) clearInterval(roundTimerInterval);
+            roundTimerInterval = setInterval(() => {
+                if (!isPlaying || isRoundTransition) return;
+                roundTimeLeft -= 0.1;
+                if (roundTimeLeft <= 0) {
+                    roundTimeLeft = 0;
+                    clearInterval(roundTimerInterval);
+                    checkRoundClear();
+                }
+                document.getElementById('timer-display').innerText = `${Math.max(0, roundTimeLeft).toFixed(1)}s`;
+            }, 100);
+
+            // 보스 라운드 연출 경고
+            if (round % 5 === 0) {
+                const bossAlert = document.getElementById('boss-alert');
+                bossAlert.classList.remove('hidden');
+                setTimeout(() => {
+                    bossAlert.classList.add('hidden');
+                    // 웅장한 보스 몬스터 소환
+                    createMonster(true);
+                }, 2200);
+            }
+
+            // 최초 몬스터 스폰 주기 시작
+            spawnNextWave();
+        }
+
+        // 라운드 진행 중 몬스터 순차 스폰 제어 (천천히 탕탕특공대 느낌 구현)
+        let spawnTimeout = null;
+        function spawnNextWave() {
+            if (!isPlaying || isRoundTransition) return;
+
+            // 라운드 20 전까지는 몬스터 스폰 간격을 넉넉히 주어 쾌적함 확보
+            let spawnDelay = 2000 - (currentRound * 20); 
+            if (currentRound <= 20) {
+                spawnDelay = Math.max(1600, spawnDelay); // 아주 천천히 나오도록 강제
+            } else {
+                spawnDelay = Math.max(800, spawnDelay);  // 후반부에는 적절히 박진감 확보
+            }
+
+            // 일반몹 스폰 (보스 라운드여도 조무래기 지원 스폰)
+            if (monsters.length < 15) {
+                // 한 번에 1~2마리 출현
+                const count = Math.random() < 0.3 ? 2 : 1;
+                for (let i = 0; i < count; i++) {
+                    createMonster(false);
+                }
+            }
+
+            clearTimeout(spawnTimeout);
+            spawnTimeout = setTimeout(spawnNextWave, spawnDelay);
+        }
+
+        function checkRoundClear() {
+            // 보스 라운드인 경우 보스를 죽여야만 클리어 가능, 아닐 경우 15초 생존 시 클리어
+            const isBossRound = (currentRound % 5 === 0);
+            const bossAlive = monsters.some(m => m.isBoss);
+
+            if (isBossRound && bossAlive) {
+                // 보스가 아직 안 죽었으면 보스전 끝날 때까지 1초씩 타이머 연장 대기
+                roundTimeLeft = 1.0;
+                return;
+            }
+
+            // 15초가 지나고 통과 조건을 충족함
+            triggerRoundClear();
+        }
+
+        function triggerRoundClear() {
+            isRoundTransition = true;
+            if (roundTimerInterval) clearInterval(roundTimerInterval);
+
+            if (currentRound >= maxRound) {
+                // 최종 승리!
+                isPlaying = false;
+                document.getElementById('overlay').classList.remove('hidden');
+                document.getElementById('victory-screen').classList.remove('hidden');
+            } else {
+                // 다음 라운드 준비 스크린
+                document.getElementById('overlay').classList.remove('hidden');
+                const clearTitle = document.getElementById('clear-title');
+                clearTitle.innerText = `ROUND ${currentRound} CLEAR!`;
+                document.getElementById('clear-screen').classList.remove('hidden');
+            }
+        }
+
+        function nextRound() {
+            document.getElementById('overlay').classList.add('hidden');
+            document.getElementById('clear-screen').classList.add('hidden');
+            currentRound++;
+            startRound(currentRound);
+        }
+
+        function triggerGameOver(reason) {
+            isPlaying = false;
+            isRoundTransition = false;
+            if (roundTimerInterval) clearInterval(roundTimerInterval);
+            clearTimeout(spawnTimeout);
+
+            document.getElementById('overlay').classList.remove('hidden');
+            document.getElementById('gameover-screen').classList.remove('hidden');
+            document.getElementById('gameover-reason').innerText = reason;
+            document.getElementById('final-round').innerText = currentRound;
+        }
+
+
+        // --- 핵심 오토 타겟 슈팅 로직 (개선된 타겟팅) ---
+        // 플레이어가 선택한 무기의 소인수를 포함하는지 검증하고, 사거리 내 가장 최적의 몬스터를 타겟팅
+        function shootProjectile() {
+            const now = Date.now();
+            if (now - player.lastShotTime < player.shootInterval) return;
+
+            const activeWeapon = weapons[player.weaponIndex];
+            const primeDivisor = activeWeapon.value;
+
+            // 정밀 타겟팅 시스템: 화면 전체 몬스터 중 
+            // '현재 무기의 소수로 나누어 떨어지는 수'를 가진 몬스터 중 플레이어와 가장 가까운 적 선별
+            let bestTarget = null;
+            let minDist = Infinity;
+
+            for (const monster of monsters) {
+                if (monster.value % primeDivisor === 0) {
+                    const dx = monster.x - player.x;
+                    const dy = monster.y - player.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist < minDist) {
+                        minDist = dist;
+                        bestTarget = monster;
+                    }
+                }
+            }
+
+            // 만약 유효한 타겟이 없다면, 그냥 가장 가까운 적을 아무나 타겟팅해 무차별 사격 (학습 편의성 증진)
+            // 단, 나누어 떨어지지 않는 적에게 맞으면 소인수분해 대신 작은 이펙트와 함께 반사됨을 나타냄
+            if (!bestTarget && monsters.length > 0) {
+                let closestDist = Infinity;
+                for (const monster of monsters) {
+                    const dx = monster.x - player.x;
+                    const dy = monster.y - player.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist < closestDist) {
+                        closestDist = dist;
+                        bestTarget = monster;
+                    }
+                }
+            }
+
+            // 타겟이 존재하면 타겟을 향해 유도력 있는 정밀 총알 발사
+            if (bestTarget) {
+                const angle = Math.atan2(bestTarget.y - player.y, bestTarget.x - player.x);
+                player.angle = angle; // 플레이어가 적을 바라보도록 회전
+
+                bullets.push({
+                    x: player.x + Math.cos(angle) * 22,
+                    y: player.y + Math.sin(angle) * 22,
+                    angle: angle,
+                    speed: activeWeapon.bulletSpeed,
+                    weaponIndex: player.weaponIndex,
+                    divisor: primeDivisor,
+                    color: activeWeapon.color,
+                    target: bestTarget, // 표적 직접 잠금
+                    radius: 6
+                });
+
+                player.lastShotTime = now;
+            }
+        }
+
+
+        // --- 게임 물리 & 충돌 판단 루프 ---
+        function updatePhysics() {
+            const rect = canvas.getBoundingClientRect();
+
+            // 1. 플레이어 위치 관성 보간 이동 (부드러운 조작감)
+            if (player.isMoving) {
+                const dx = player.targetX - player.x;
+                const dy = player.targetY - player.y;
+                const dist = Math.hypot(dx, dy);
+                if (dist > 3) {
+                    player.x += (dx / dist) * player.speed;
+                    player.y += (dy / dist) * player.speed;
+                }
+            }
+
+            // 2. 오토 사격 처리
+            shootProjectile();
+
+            // 3. 총알 이동 및 추적 업데이트
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const b = bullets[i];
+                
+                // 타겟이 살아있을 경우 약간의 유도 보정 제공
+                if (monsters.includes(b.target)) {
+                    const targetAngle = Math.atan2(b.target.y - b.y, b.target.x - b.x);
+                    // 서서히 각도 보정 (부드러운 커브 유도)
+                    const diff = targetAngle - b.angle;
+                    b.angle += Math.max(-0.15, Math.min(0.15, diff));
+                }
+
+                // 이동량 적용
+                b.x += Math.cos(b.angle) * b.speed;
+                b.y += Math.sin(b.angle) * b.speed;
+
+                // 화면 밖 무효 총알 파괴
+                if (b.x < -20 || b.x > rect.width + 20 || b.y < -20 || b.y > rect.height + 20) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+
+                // 몬스터와 충돌 체크
+                for (let j = monsters.length - 1; j >= 0; j--) {
+                    const m = monsters[j];
+                    const dist = Math.hypot(m.x - b.x, m.y - b.y);
+
+                    if (dist < m.radius + b.radius) {
+                        // 충돌 성립!
+                        processCombatImpact(m, b);
+                        bullets.splice(i, 1);
+                        break;
+                    }
+                }
+            }
+
+            // 4. 몬스터 이동 및 플레이어 접촉 타격 처리
+            for (let i = monsters.length - 1; i >= 0; i--) {
+                const m = monsters[i];
+                const dx = player.x - m.x;
+                const dy = player.y - m.y;
+                const dist = Math.hypot(dx, dy);
+
+                // 플레이어 방향으로 전진
+                m.angle = Math.atan2(dy, dx);
+                m.x += Math.cos(m.angle) * m.speed;
+                m.y += Math.sin(m.angle) * m.speed;
+
+                // 몬스터 간 겹침 방지 (서로 밀어내는 물리 적용으로 겹침 감소)
+                for (let j = i - 1; j >= 0; j--) {
+                    const other = monsters[j];
+                    const distBetween = Math.hypot(other.x - m.x, other.y - m.y);
+                    const minDist = m.radius + other.radius;
+                    if (distBetween < minDist) {
+                        const pushForce = (minDist - distBetween) * 0.15;
+                        const pushAngle = Math.atan2(other.y - m.y, other.x - m.x);
+                        other.x += Math.cos(pushAngle) * pushForce;
+                        other.y += Math.sin(pushAngle) * pushForce;
+                        m.x -= Math.cos(pushAngle) * pushForce;
+                        m.y -= Math.sin(pushAngle) * pushForce;
+                    }
+                }
+
+                // 플레이어 충돌 대미지 주기
+                if (dist < m.radius + player.radius) {
+                    const now = Date.now();
+                    // 무적 딜레이 제공 (초당 1회 피격)
+                    if (now - m.lastDamageTime > 1000) {
+                        m.lastDamageTime = now;
+                        // 보스는 대미지가 더 큼
+                        const damage = m.isBoss ? 25 : 10;
+                        hp -= damage;
+                        createDamageFlash();
+                        createFloatingText(player.x, player.y - 30, `-${damage} HP`, '#f87171', 24);
+
+                        // 체력 바 업뎃
+                        document.getElementById('hp-bar').style.width = `${Math.max(0, (hp / maxHp) * 100)}%`;
+
+                        if (hp <= 0) {
+                            triggerGameOver("몬스터 무리에게 에너지를 모두 뺏겼습니다!");
+                        }
+                    }
+                }
+            }
+
+            // 5. 파티클 물리
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.alpha -= p.decay;
+                if (p.alpha <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+
+            // 6. 데미지 텍스트 물리
+            for (let i = numbersFloat.length - 1; i >= 0; i--) {
+                const nf = numbersFloat[i];
+                nf.y -= nf.speed;
+                nf.life -= 1;
+                if (nf.life <= 0) {
+                    numbersFloat.splice(i, 1);
+                }
+            }
+        }
+
+
+        // --- 소인수분해 연산 핵심 처리부 ---
+        function processCombatImpact(monster, bullet) {
+            const divisor = bullet.divisor;
+            const originalVal = monster.value;
+
+            // 해당 소인수로 깔끔하게 약분이 가능한지 검증
+            if (originalVal % divisor === 0) {
+                // 성공적인 약분!
+                monster.value = Math.floor(originalVal / divisor);
+                
+                // 크기 리사이징 효과 (약수 분해될수록 부피가 부드럽게 감소)
+                monster.radius = Math.max(16, monster.radius - 2.5);
+
+                // 화려한 청색/에메랄드빛 타격 성공 이펙트 파티클 생성
+                createSparkParticles(bullet.x, bullet.y, bullet.color, 15);
+                createFloatingText(monster.x, monster.y - 30, `÷ ${divisor}`, bullet.color, 24);
+
+                // 만약 나누고 난 결과값이 1이 되었다면 몬스터가 완전히 분해 파괴된 것임
+                if (monster.value === 1) {
+                    // 점수 정산 (보스는 초대형 보너스 제공)
+                    const baseScore = monster.isBoss ? 500 : monster.originalValue * 10;
+                    score += baseScore;
+                    document.getElementById('score-display').innerText = `SCORE: ${score}`;
+
+                    // 초대형 분쇄 파열 파티클 생성
+                    createSparkParticles(monster.x, monster.y, '#f59e0b', 30);
+                    createFloatingText(monster.x, monster.y, `COMPLETE! +${baseScore}`, '#fcd34d', 20);
+
+                    // 리스트에서 몬스터 제거
+                    const idx = monsters.indexOf(monster);
+                    if (idx !== -1) monsters.splice(idx, 1);
+
+                    // 보스를 잡았을 경우 보스전 승리로 인한 즉각적 라운드 연출 클리어 검사
+                    if (monster.isBoss) {
+                        showToast("보스를 소인수분해 완료했습니다!");
+                        triggerRoundClear();
+                    }
+                }
+            } else {
+                // 실패 이펙트: 나누어 떨어지지 않는 빗나간 총
+                // 대미지는 주지 못하고 빨간 불꽃 튀김 효과
+                createSparkParticles(bullet.x, bullet.y, '#ef4444', 5);
+                createFloatingText(monster.x, monster.y - 25, `불가 (No)`, '#fca5a5', 13);
+            }
+        }
+
+
+        // --- 시각적 화려함을 더해줄 파티클 및 전광 이펙트 ---
+        function createSparkParticles(x, y, color, count) {
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 1.5 + Math.random() * 4;
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    color: color,
+                    alpha: 1,
+                    decay: 0.02 + Math.random() * 0.03,
+                    radius: 2 + Math.random() * 3
+                });
+            }
+        }
+
+        function createFloatingText(x, y, text, color, fontSize = 16) {
+            numbersFloat.push({
+                x,
+                y,
+                text,
+                color,
+                fontSize,
+                speed: 0.8,
+                life: 35, // 유지 프레임 수
+                opacity: 1
+            });
+        }
+
+        // 플레이어 타격 시 화면 테두리 플래시 효과 연동
+        let damageFlashActive = false;
+        let damageFlashTime = 0;
+        function createDamageFlash() {
+            damageFlashActive = true;
+            damageFlashTime = 10; // 10프레임 동안 빨갛게 테두리 번쩍
+        }
+
+
+        // --- 디테일한 비주얼 렌더링 파트 (마크 원본 지향) ---
+        function drawPlayer() {
+            ctx.save();
+            ctx.translate(player.x, player.y);
+            ctx.rotate(player.angle);
+
+            // 1. 캐릭터 그림자 효과
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = weapons[player.weaponIndex].color;
+
+            // 2. 부스터 가스 연기 (탕탕특공대의 전사 추진기)
+            if (player.isMoving) {
+                const pulse = Math.sin(Date.now() / 50) * 5;
+                const grad = ctx.createLinearGradient(-20, 0, -40 - pulse, 0);
+                grad.addColorStop(0, weapons[player.weaponIndex].color);
+                grad.addColorStop(1, 'transparent');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.moveTo(-15, -6);
+                ctx.lineTo(-35 - pulse, 0);
+                ctx.lineTo(-15, 6);
+                ctx.fill();
+            }
+
+            // 3. 슈트 베이스 몸체 (단순 원형 탈피: 디테일한 파워드 슈트 아머 구조)
+            ctx.fillStyle = '#1e293b';
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 3;
+            
+            // 갑옷 플레이트 외형 (헥사곤 메카 스타일)
+            ctx.beginPath();
+            ctx.moveTo(18, 0);
+            ctx.lineTo(8, -14);
+            ctx.lineTo(-12, -14);
+            ctx.lineTo(-18, 0);
+            ctx.lineTo(-12, 14);
+            ctx.lineTo(8, 14);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // 4. 어깨 숄더 가드 (미래 지향적 장갑판)
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(-10, -18, 12, 4);
+            ctx.fillRect(-10, 14, 12, 4);
+
+            // 5. 바이저 및 헬멧 (멋진 사이버네틱 안광 라이트)
+            ctx.fillStyle = weapons[player.weaponIndex].color;
+            ctx.beginPath();
+            ctx.arc(10, 0, 7, -Math.PI/3, Math.PI/3);
+            ctx.lineTo(6, 0);
+            ctx.closePath();
+            ctx.fill();
+
+            // 바이저 디테일 반사광
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(12, -2, 2, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 6. 거대 듀얼 어설트 소총 모델링 (무기 인덱스별 특징화)
+            const activeWp = weapons[player.weaponIndex];
+            ctx.fillStyle = '#475569';
+            ctx.strokeStyle = activeWp.color;
+            ctx.lineWidth = 2;
+
+            // 총열부 묘사
+            ctx.fillRect(8, 6, 22, 5); // 주 총열
+            ctx.strokeRect(8, 6, 22, 5);
+            
+            // 총열 끝 레이저 지시 포인터 발광부
+            ctx.fillStyle = activeWp.color;
+            ctx.fillRect(28, 7, 4, 3);
+
+            // 보조 무기 배터리 파트
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(-2, 8, 10, 4);
+
+            ctx.restore();
+        }
+
+        // 디테일한 몬스터 그래픽 그리기 함수
+        function drawMonster(m) {
+            ctx.save();
+            ctx.translate(m.x, m.y);
+            
+            // 호흡 애니메이션 유도용 맥박값 계산
+            m.pulse += 0.05;
+            const sizeScale = 1 + Math.sin(m.pulse) * 0.04;
+            ctx.scale(sizeScale, sizeScale);
+
+            // 1. 발광 아우라 그림자 적용
+            ctx.shadowBlur = m.isBoss ? 25 : 12;
+            ctx.shadowColor = `hsla(${m.hue}, 85%, 55%, 0.6)`;
+
+            // 2. 다리 / 촉수 등 기하학적 파츠 (보스 몬스터 장엄화 효과)
+            if (m.isBoss) {
+                ctx.strokeStyle = `hsla(${m.hue}, 80%, 40%, 0.8)`;
+                ctx.lineWidth = 4;
+                for (let i = 0; i < 8; i++) {
+                    const legAngle = (i * Math.PI / 4) + m.pulse * 0.2;
+                    const legLen = m.radius * 1.35;
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.quadraticCurveTo(
+                        Math.cos(legAngle) * legLen * 0.5, 
+                        Math.sin(legAngle) * legLen * 0.5 + Math.sin(m.pulse * 2) * 5,
+                        Math.cos(legAngle) * legLen, 
+                        Math.sin(legAngle) * legLen
+                    );
+                    ctx.stroke();
+                }
+            }
+
+            // 3. 메인 쉘터 코어 디자인
+            const grad = ctx.createRadialGradient(0, 0, 5, 0, 0, m.radius);
+            grad.addColorStop(0, `hsla(${m.hue}, 90%, 65%, 1)`);
+            grad.addColorStop(0.7, `hsla(${m.hue}, 90%, 25%, 1)`);
+            grad.addColorStop(1, '#020617');
+            ctx.fillStyle = grad;
+
+            ctx.strokeStyle = `hsla(${m.hue}, 100%, 75%, 0.9)`;
+            ctx.lineWidth = m.isBoss ? 4 : 2.5;
+
+            ctx.beginPath();
+            if (m.hullType === 0) {
+                // 뿔 달린 바이오 쉘 구조
+                const points = m.isBoss ? 10 : 6;
+                for (let i = 0; i < points * 2; i++) {
+                    const r = (i % 2 === 0) ? m.radius : m.radius * 0.8;
+                    const angle = (i * Math.PI) / points;
+                    ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
+                }
+            } else if (m.hullType === 1) {
+                // 뾰족한 메카닉 결정체 구조
+                const points = 4;
+                for (let i = 0; i < points * 2; i++) {
+                    const r = (i % 2 === 0) ? m.radius : m.radius * 0.7;
+                    const angle = (i * Math.PI) / points;
+                    ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
+                }
+            } else {
+                // 무거운 기어가 돌아가는 형태
+                const teeth = m.isBoss ? 12 : 8;
+                for (let i = 0; i < teeth * 2; i++) {
+                    const angle = (i * Math.PI) / teeth;
+                    const r = (Math.floor(i / 2) % 2 === 0) ? m.radius * 1.05 : m.radius * 0.9;
+                    ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
+                }
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // 4. 악마의 안광 및 코어 핵 묘사 (중심 텍스처)
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(-m.radius * 0.25, -m.radius * 0.1, m.radius * 0.15, 0, Math.PI * 2);
+            ctx.arc(m.radius * 0.25, -m.radius * 0.1, m.radius * 0.15, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#000000';
+            ctx.beginPath();
+            ctx.arc(-m.radius * 0.22, -m.radius * 0.08, m.radius * 0.07, 0, Math.PI * 2);
+            ctx.arc(m.radius * 0.28, -m.radius * 0.08, m.radius * 0.07, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 화난 눈썹 디테일
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(-m.radius * 0.45, -m.radius * 0.3);
+            ctx.lineTo(-m.radius * 0.1, -m.radius * 0.15);
+            ctx.moveTo(m.radius * 0.45, -m.radius * 0.3);
+            ctx.lineTo(m.radius * 0.1, -m.radius * 0.15);
+            ctx.stroke();
+
+            // 5. 현재 보유 소인수분해 값 웅장하고 선명하게 표시
+            ctx.shadowBlur = 4;
+            ctx.shadowColor = '#000000';
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            // 크기에 따른 가변 폰트 사이즈
+            const fontSize = Math.max(14, Math.floor(m.radius * 0.45));
+            ctx.font = `900 ${fontSize}px 'Orbitron', sans-serif`;
+            ctx.fillText(m.value, 0, m.radius * 0.35);
+
+            ctx.restore();
+        }
+
+
+        // --- 통합 그리기 총괄 매니저 ---
+        function drawScene() {
+            // 배경 잔상 지우기 (원색 대비 훌륭한 몽환 분위기용 반투명 채우기)
+            ctx.fillStyle = 'rgba(11, 15, 25, 0.3)';
+            ctx.fillRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+
+            // 격자 네트 그리드 라인 (탕탕특공대의 전장 느낌 극대화)
+            ctx.save();
+            ctx.strokeStyle = 'rgba(51, 65, 85, 0.15)';
+            ctx.lineWidth = 1;
+            const gridSize = 40;
+            const w = canvas.width / dpr;
+            const h = canvas.height / dpr;
+            for (let x = 0; x < w; x += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, h);
+                ctx.stroke();
+            }
+            for (let y = 0; y < h; y += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(w, y);
+                ctx.stroke();
+            }
+            ctx.restore();
+
+            // 1. 파티클 이펙트 그리기
+            for (const p of particles) {
+                ctx.save();
+                ctx.globalAlpha = p.alpha;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // 2. 총알(플라즈마 레이저) 그리기
+            for (const b of bullets) {
+                ctx.save();
+                ctx.translate(b.x, b.y);
+                ctx.rotate(b.angle);
+
+                // 화려한 꼬리 불꽃 이펙트
+                const activeWp = weapons[b.weaponIndex];
+                const grad = ctx.createLinearGradient(-15, 0, 5, 0);
+                grad.addColorStop(0, 'transparent');
+                grad.addColorStop(0.5, activeWp.particleColor);
+                grad.addColorStop(1, b.color);
+                ctx.fillStyle = grad;
+
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = b.color;
+
+                ctx.beginPath();
+                ctx.moveTo(-18, 0);
+                ctx.lineTo(-4, -b.radius);
+                ctx.lineTo(8, 0);
+                ctx.lineTo(-4, b.radius);
+                ctx.closePath();
+                ctx.fill();
+
+                // 총알 심부 코어 광원 원형 그리기
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(0, 0, b.radius * 0.6, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.restore();
+            }
+
+            // 3. 몬스터 그리기
+            for (const m of monsters) {
+                drawMonster(m);
+            }
+
+            // 4. 플레이어 전사 그리기
+            drawPlayer();
+
+            // 5. 날아다니는 대미지 숫자 및 수식 이펙트 그리기
+            for (const nf of numbersFloat) {
+                ctx.save();
+                ctx.fillStyle = nf.color;
+                ctx.font = `black ${nf.fontSize}px 'Orbitron', sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.shadowBlur = 5;
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillText(nf.text, nf.x, nf.y);
+                ctx.restore();
+            }
+
+            // 6. 플레이어 무적 대미지 타격 시 화면 경계선 강렬한 피격 플래시
+            if (damageFlashActive) {
+                ctx.save();
+                ctx.strokeStyle = `rgba(239, 68, 68, ${damageFlashTime / 10})`;
+                ctx.lineWidth = 12;
+                ctx.strokeRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+                ctx.restore();
+
+                damageFlashTime--;
+                if (damageFlashTime <= 0) {
+                    damageFlashActive = false;
+                }
+            }
+        }
+
+
+        // --- 프레임 제어 메인 루프 ---
+        function gameLoop() {
+            if (!isPlaying) return;
+
+            updatePhysics();
+            drawScene();
+
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // 초기 시작
+        window.onload = function() {
+            resizeCanvas();
+        }
+    </script>
+</body>
+</html>
